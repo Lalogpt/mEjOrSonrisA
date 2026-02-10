@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Para mi Amorcin</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #050505; /* Negro casi puro */
+            overflow: hidden;
+            font-family: 'Arial', sans-serif;
+        }
+        canvas {
+            display: block;
+        }
+        #startButton {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            padding: 15px 40px;
+            font-size: 24px;
+            font-weight: bold;
+            color: #fff;
+            background: linear-gradient(45deg, #ff0055, #ff00aa);
+            border: none;
+            border-radius: 50px;
+            cursor: pointer;
+            z-index: 100;
+            box-shadow: 0 0 20px rgba(255, 0, 85, 0.8);
+            transition: all 0.3s ease;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+        }
+        #startButton:hover {
+            transform: translate(-50%, -50%) scale(1.1);
+            box-shadow: 0 0 40px rgba(255, 0, 85, 1);
+        }
+    </style>
+</head>
+<body>
+    <canvas id="canvas"></canvas>
+    <button id="startButton">INICIAR SORPRESA</button>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const btn = document.getElementById('startButton');
+
+        let width, height;
+        let particles = [];
+        // Aumentamos partículas para mejor definición
+        const numParticles = 4000; 
+        
+        // Frases
+        const words = ["Hola", "Amorcin", "Feliz", "Día", "Eres", "Mi", "Mejor", "Sonrisa", "Te Amo", "❤️"];
+        
+        // Estado: 0=Universo, 1=Palabras, 2=Explosión, 3=Corazón
+        let state = 0; 
+        let wordIndex = 0;
+        let timer = 0;
+
+        // Ajustar pantalla
+        function resize() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        // Clase Partícula
+        class Particle {
+            constructor() {
+                // Posición inicial aleatoria (Universo)
+                this.x = Math.random() * width;
+                this.y = Math.random() * height;
+                
+                // Objetivo (hacia dónde se mueve)
+                this.tx = this.x;
+                this.ty = this.y;
+                
+                // Velocidad
+                this.vx = 0;
+                this.vy = 0;
+                
+                // Propiedades visuales
+                this.size = Math.random() * 2 + 0.5;
+                this.color = "white"; // Empiezan blancas como estrellas
+                this.baseAlpha = Math.random() * 0.5 + 0.3; // Brillo variable
+            }
+
+            update() {
+                // Movimiento hacia el objetivo (Easing)
+                let dx = this.tx - this.x;
+                let dy = this.ty - this.y;
+                
+                // Si estamos en modo universo (state 0), flotan suavemente
+                if (state === 0) {
+                    this.tx += (Math.random() - 0.5) * 2; // Temblor suave
+                    this.ty += (Math.random() - 0.5) * 2;
+                }
+
+                // Velocidad de atracción
+                let speed = 0.08; // Qué tan rápido van a su sitio
+                
+                this.vx += dx * speed;
+                this.vy += dy * speed;
+                
+                // Fricción (freno) para que no reboten loco
+                this.vx *= 0.85;
+                this.vy *= 0.85;
+
+                this.x += this.vx;
+                this.y += this.vy;
+            }
+
+            draw() {
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fillStyle = this.color;
+                ctx.fill();
+            }
+        }
+
+        // Crear partículas
+        for (let i = 0; i < numParticles; i++) {
+            particles.push(new Particle());
+        }
+
+        // --- FUNCIONES DE FORMAS ---
+
+        // 1. Obtener puntos del texto
+        function getTextPoints(text) {
+            ctx.clearRect(0,0,width,height);
+            ctx.font = "bold " + (width/6) + "px Arial"; // Fuente grande
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillStyle = "white";
+            ctx.fillText(text, width/2, height/2);
+            
+            let data = ctx.getImageData(0,0,width,height).data;
+            let points = [];
+            // Escaneamos píxeles (Gap de 5 para no saturar)
+            for(let y=0; y<height; y+=5) {
+                for(let x=0; x<width; x+=5) {
+                    let i = (y*width + x)*4;
+                    if(data[i+3] > 128) { // Si no es transparente
+                        points.push({x:x, y:y});
+                    }
+                }
+            }
+            return points;
+        }
+
+        // 2. Obtener puntos del corazón
+        function getHeartPoints() {
+            let points = [];
+            let scale = Math.min(width, height) / 35;
+            for(let t=0; t<Math.PI*2; t+=0.02) {
+                // Ecuación del corazón
+                let x = 16 * Math.pow(Math.sin(t), 3);
+                let y = -(13*Math.cos(t) - 5*Math.cos(2*t) - 2*Math.cos(3*t) - Math.cos(4*t));
+                
+                // Múltiples capas para rellenarlo
+                for(let i=0; i<30; i++) {
+                    let d = Math.random() * 2; 
+                    points.push({
+                        x: width/2 + x * scale + (Math.random()-0.5)*15,
+                        y: height/2 + y * scale + (Math.random()-0.5)*15
+                    });
+                }
+            }
+            return points;
+        }
+
+        // --- CONTROLADOR DE OBJETIVOS ---
+        function morphTo(newPoints, colorMode) {
+            // Barajamos los puntos para que la transición sea orgánica
+            newPoints.sort(() => Math.random() - 0.5);
+            
+            particles.forEach((p, i) => {
+                if (i < newPoints.length) {
+                    p.tx = newPoints[i].x;
+                    p.ty = newPoints[i].y;
+                    
+                    if (colorMode === 'neon') {
+                        // Colores locos para el texto
+                        const colors = ['#ff0055', '#00ffff', '#ffff00', '#ff00ff'];
+                        p.color = colors[Math.floor(Math.random()*colors.length)];
+                    } else if (colorMode === 'heart') {
+                        // Rojos para el corazón
+                        p.color = Math.random() > 0.5 ? "#ff0000" : "#ff3366";
+                    }
+                } else {
+                    // Las partículas que sobran se van al fondo (estrellas)
+                    p.tx = Math.random() * width;
+                    p.ty = Math.random() * height;
+                    p.color = "rgba(255,255,255,0.1)"; // Muy tenues
+                }
+            });
+        }
+
+        function explode() {
+            particles.forEach(p => {
+                // Mandar a bordes aleatorios
+                p.tx = Math.random() * width * 3 - width;
+                p.ty = Math.random() * height * 3 - height;
+                p.color = ["#ff0", "#f0f", "#0ff"][Math.floor(Math.random()*3)];
+            });
+        }
+
+        // --- ANIMACIÓN PRINCIPAL ---
+        function animate() {
+            // Fondo negro semi-transparente para dejar estela (opcional)
+            // Usamos clearRect para limpiar total
+            ctx.fillStyle = "black";
+            ctx.fillRect(0, 0, width, height);
+
+            if (state === 1) { // MOSTRANDO PALABRAS
+                timer++;
+                if (timer > 150) { // Velocidad de cambio (aprox 2.5 seg)
+                    timer = 0;
+                    wordIndex++;
+                    if (wordIndex < words.length) {
+                        let points = getTextPoints(words[wordIndex]);
+                        morphTo(points, 'neon');
+                    } else {
+                        state = 2; // Fin palabras -> Explosión
+                        timer = 0;
+                        explode();
+                    }
+                }
+            } 
+            else if (state === 2) { // EXPLOSIÓN
+                timer++;
+                if (timer > 60) { // Duración explosión (1 seg)
+                    state = 3; // -> Corazón
+                    let points = getHeartPoints();
+                    morphTo(points, 'heart');
+                }
+            }
+            else if (state === 3) { // CORAZÓN LATIENDO
+                // Efecto latido manipulando el scale global (simulado)
+                // O mejor, pequeña vibración en partículas
+            }
+
+            particles.forEach(p => {
+                p.update();
+                p.draw();
+            });
+
+            requestAnimationFrame(animate);
+        }
+
+        animate(); // Arrancar bucle (estado 0: Universo)
+
+        // Botón Inicio
+        btn.addEventListener('click', () => {
+            btn.style.display = 'none';
+            state = 1; // Pasar a modo palabras
+            timer = 0;
+            // Mostrar primera palabra inmediatamente
+            let points = getTextPoints(words[0]);
+            morphTo(points, 'neon');
+        });
+
+    </script>
+</body>
+</html>
